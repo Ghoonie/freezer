@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>우리집 냉동실</title>
-<meta name="theme-color" content="#ffe7dd" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#141a29" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffe7dd" id="tcolor">
+<script>try{var t=localStorage.getItem("freezer.theme")==="dark"?"dark":"light";document.documentElement.dataset.theme=t;if(t==="dark")document.getElementById("tcolor").content="#141a29"}catch(e){document.documentElement.dataset.theme="light"}</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="우리집 냉동실">
@@ -712,10 +712,11 @@ function openSettings(){
   openId=null;const n=items.filter(i=>i.sample).length+memos.filter(m=>m.sample).length;
   show(`<div class="ph"><h2 id="pt">내 설정</h2><button class="x" type="button" data-close aria-label="닫기">×</button></div>
   ${mode==='db'?`<div class="fambox"><span class="fl" style="margin-top:4px">같이 쓰는 가족</span><div class="fam" id="famlist">${famHtml()}</div>
-  <div class="namerow"><input class="in" id="myname" maxlength="12" value="${esc(FZ.name)}" aria-label="가족에게 보일 내 이름"><button class="btn" type="button" data-invite>가족 초대</button></div></div>`:''}
+  <div class="namerow"><input class="in" id="myname" maxlength="12" value="${esc(FZ.name)}" aria-label="가족에게 보일 내 이름"><button class="btn" type="button" data-invite>초대 링크</button></div></div>`:''}
   <button class="sw" type="button" role="switch" data-set="shelves" aria-checked="${shOn()}"><span><b>칸 나눠서 보기</b><small>끄면 칸 없이 통으로 쌓아요</small></span><span class="knob"></span></button>
   <div id="shwrap"></div>
   <button class="sw" type="button" role="switch" data-set="qty" aria-checked="${P.qty}"><span><b>개수 세기</b><small>끄면 '식빵'처럼 있다·없다만 봐요</small></span><span class="knob"></span></button>
+  <button class="sw" type="button" role="switch" data-theme-sw aria-checked="${document.documentElement.dataset.theme==='dark'}"><span><b>어두운 화면</b><small>밤에 보기 편한 색으로 바꿔요</small></span><span class="knob"></span></button>
   <div class="setrow"><span><b>곧 녹아요 기준</b><small>이 날짜 안에 끝나는 음식을 알려요</small></span><div class="seg" role="group" aria-label="곧 녹아요 기준">${[3,7,14].map(k=>`<button type="button" data-th="${k}" aria-pressed="${P.th===k}">${k===14?'2주':k+'일'}</button>`).join('')}</div></div>
   <button class="setrow nav" type="button" data-fb><span><b>운영자에게 보내기</b><small>필요한 그림이나 바라는 점을 알려 주세요</small></span><span class="chev" aria-hidden="true">›</span></button>
   <div id="oprow">${opRow()}</div>
@@ -723,9 +724,9 @@ function openSettings(){
   <p class="fine">스위치와 기준은 내 화면에만 적용돼요. 칸 구성은 가족이 함께 써요.${mode==='db'?' <button class="link" type="button" data-myid>내 ID 복사</button>':''}</p>`);
   renderShEdit();
 }
-function famHtml(){return Object.entries(fam).sort((a,b)=>(a[1].at||0)-(b[1].at||0)).map(([id,m])=>`<span class="${id===me?'me':''}">${esc(m.name||'가족')}</span>`).join('')}
+function famHtml(){const seen=new Map();for(const [id,m] of Object.entries(fam).sort((a,b)=>(a[1].at||0)-(b[1].at||0))){const n=m.name||'가족';seen.set(n,(seen.get(n)||false)||id===me)}return [...seen].map(([n,mine])=>`<span class="${mine?'me':''}">${esc(n)}</span>`).join('')}
 async function invite(){
-  const url=FZ.inviteUrl(),text=(FZ.name||'가족')+'님이 우리집 냉동실에 초대했어요';
+  const url=FZ.inviteUrl(),text=(FZ.name||'가족')+'님의 우리집 냉동실이에요. 이 링크로 열면 같은 냉동실을 같이 써요';
   try{if(navigator.share){await navigator.share({title:'우리집 냉동실',text,url});return}}catch(e){if(e&&e.name==='AbortError')return}
   try{await navigator.clipboard.writeText(url);toast('초대 링크를 복사했어요. 가족에게 보내 주세요')}catch(e){prompt('이 링크를 가족에게 보내 주세요',url)}
 }
@@ -762,7 +763,7 @@ function statHtml(){
     const used=Object.keys(act).filter(d=>{const a=act[d]||{};return (+a.add||0)+(+a.fin||0)>0}).length;
     return {h,m,per,tot,age,used,last:+h.lastActive||0};
   }).sort((a,b)=>b.last-a.last);
-  return `<h3 class="subh" style="margin-top:6px">테스트 현황 <small style="font-weight:400;color:var(--mut)">${rows.length}집</small></h3><ul class="hstat">${rows.map(r=>`<li><div class="hh"><b>${esc(r.m.map(x=>x.name||'가족').join(' · ')||'이름 없음')}</b><small>${r.age}일째 · 마지막 ${r.last?ago(r.last):'-'}</small></div>
+  return `<h3 class="subh" style="margin-top:6px">테스트 현황 <small style="font-weight:400;color:var(--mut)">${rows.length}집</small></h3><ul class="hstat">${rows.map(r=>`<li><div class="hh"><b>${esc([...new Set(r.m.map(x=>x.name||'가족'))].join(' · ')||'이름 없음')}</b><small>${r.age}일째 · 마지막 ${r.last?ago(r.last):'-'}</small></div>
     <small>넣기 ${r.tot.add} · 꺼내기 ${r.tot.fin} · 쓴 날 ${r.used}일</small>
     <div class="days" aria-label="최근 14일 사용">${r.per.map(n=>`<i class="${n>=6?'a3':n>=3?'a2':n>0?'a1':''}"></i>`).join('')}</div></li>`).join('')}</ul>`;
 }
@@ -916,6 +917,7 @@ document.addEventListener('click',e=>{
   if(t.hasAttribute('data-clear')){clearSamples();return}
   if(ds.th){setP('th',+ds.th);return}
   if(shAct(ds))return;
+  if(t.hasAttribute('data-theme-sw')){const d=document.documentElement.dataset.theme!=='dark';document.documentElement.dataset.theme=d?'dark':'light';LS('freezer.theme',d?'dark':'light');t.setAttribute('aria-checked',String(d));const m=$('tcolor');if(m)m.content=d?'#141a29':'#ffe7dd';return}
   if(t.hasAttribute('data-invite')){invite();return}
   if(t.hasAttribute('data-myid')){navigator.clipboard&&navigator.clipboard.writeText(me).then(()=>toast('내 ID를 복사했어요'),()=>prompt('내 ID',me));return}
   if(t.hasAttribute('data-fb')){openFb();return}
