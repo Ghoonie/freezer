@@ -47,14 +47,19 @@ for (const u of users.docs) {
   if (!hid) continue;
   counts.people++;
   if (!households.has(hid)) households.set(hid, (await db.collection(`households/${hid}/items`).get()).docs.map(d => d.data()));
-  const msg = message(households.get(hid));
-  if (!msg) { counts.nothingDue++; if (!DRY) await pushRef.set({ lastSent: today }, { merge: true }); continue; }
+  let msg = message(households.get(hid));
+  if (!msg) {
+    counts.nothingDue++;
+    // a manual test run still sends something, so delivery can be checked on an empty week
+    if (FORCE) msg = { title: '시험 알림', body: '알림이 잘 와요. 지금은 일주일 안에 먹어야 할 음식이 없어요' };
+    else { if (!DRY) await pushRef.set({ lastSent: today }, { merge: true }); continue; }
+  }
   const data = { title: msg.title, body: msg.body, url: `${APP_URL}?h=${hid}#open` };
   if (DRY) { console.log('[미리보기]', u.id.slice(0, 6), '→', data.title, '/', data.body); counts.sent++; continue; }
   const res = await getMessaging().sendEachForMulticast({ tokens, data, webpush: { headers: { Urgency: 'high', TTL: '86400' } } });
   counts.sent += res.successCount; counts.failed += res.failureCount;
   const dead = res.responses.map((r, i) => (!r.success && /registration-token-not-registered|invalid-registration-token|invalid-argument/.test(r.error?.code || '')) ? tokens[i] : null).filter(Boolean);
   for (const t of dead) { await pushRef.update(new FieldPath('tokens', t), FieldValue.delete()); counts.tokensRemoved++; }
-  await pushRef.set({ lastSent: today }, { merge: true });
+  if (!FORCE) await pushRef.set({ lastSent: today }, { merge: true });
 }
 console.log(`${today} ${hour}시 · 대상 ${counts.people}명 · 보냄 ${counts.sent} · 보낼 음식 없음 ${counts.nothingDue} · 실패 ${counts.failed} · 정리한 토큰 ${counts.tokensRemoved}`);
