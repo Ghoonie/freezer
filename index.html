@@ -937,7 +937,7 @@ document.addEventListener('click',e=>{
   if(t.hasAttribute('data-push')){
     const on=t.getAttribute('aria-checked')==='true',hour=+($('pushrow').dataset.hour||17),day=+($('pushrow').dataset.day||0);t.disabled=true;
     (on?FZ.disablePush().then(()=>({ok:true})):FZ.enablePush(day,hour)).then(r=>{
-      if(!r.ok)toast(r.why==='denied'?'알림이 차단돼 있어요. 휴대폰 설정에서 허용해 주세요':'알림을 켜지 못했어요. 다시 눌러 주세요');
+      if(!r.ok)toast(r.why==='denied'?'알림이 차단돼 있어요. 휴대폰 설정에서 허용해 주세요':r.why==='dismissed'?'알림 허용 창에서 허용을 눌러 주세요':'알림을 켜지 못했어요 ('+r.why+(r.code?': '+r.code:'')+')',{label:'확인',fn:()=>{}});
       else toast(on?'알림을 껐어요':'알림을 켰어요');
     },()=>toast('알림을 켜지 못했어요. 잠시 뒤 다시 눌러 주세요')).finally(()=>renderPush());
     return;
