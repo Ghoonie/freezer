@@ -1,0 +1,13 @@
+{
+  "name": "우리집 냉동실",
+  "short_name": "냉동실",
+  "lang": "ko",
+  "display": "standalone",
+  "background_color": "#ffe7dd",
+  "theme_color": "#ffe7dd",
+  "icons": [
+    { "src": "icons/app-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/app-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/app-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

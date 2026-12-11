@@ -1,0 +1,135 @@
+// Firebase layer for 우리집 냉동실.
+// The app was written against a small Firestore-like API (collection/doc/get/set/delete/onSnapshot).
+// This file gives it that API on real Firestore, with every family's data under households/{hid}.
+import { initializeApp } from 'firebase/app';
+import {
+  initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator,
+  doc, collection, setDoc, getDoc, deleteDoc, updateDoc, onSnapshot, increment
+} from 'firebase/firestore';
+import { getAuth, signInAnonymously, onAuthStateChanged, connectAuthEmulator } from 'firebase/auth';
+
+const cfg = window.FIREBASE_CONFIG;
+let fs = null, auth = null;
+if (cfg && cfg.projectId) {
+  const app = initializeApp(cfg);
+  let cache;
+  try { cache = persistentLocalCache({ tabManager: persistentMultipleTabManager() }); } catch (e) { cache = undefined; }
+  fs = initializeFirestore(app, cache ? { localCache: cache } : {});
+  auth = getAuth(app);
+  if (window.FZ_EMULATOR) {
+    connectFirestoreEmulator(fs, '127.0.0.1', 8080);
+    connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  }
+}
+
+const wrapDoc = s => ({ id: s.id, exists: s.exists(), data: () => s.data(), metadata: s.metadata });
+const wrapQuery = s => ({ docs: s.docs.map(wrapDoc), metadata: s.metadata });
+const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const hash = s => { let h = 5381; for (const c of s) h = (h * 33 + c.charCodeAt(0)) >>> 0; return h.toString(36); };
+
+let uid = null, hid = null, myName = '';
+
+// app paths -> Firestore paths
+function mapPath(p) {
+  if (p.startsWith('data/users/')) { const [u, ...more] = p.slice(11).split('/'); return ['users', u, 'private', ...more].join('/'); }
+  if (p === 'requests' || p.startsWith('requests/')) return p.replace(/^requests/, 'feedback');
+  if (p === 'misses' || p.startsWith('misses/')) return p;
+  if (p === 'households' || p.startsWith('households/')) return p;
+  return 'households/' + hid + '/' + p;
+}
+function dref(path) {
+  const r = doc(fs, path);
+  return {
+    get: async () => wrapDoc(await getDoc(r)),
+    set: v => setDoc(r, v),
+    delete: () => deleteDoc(r),
+    onSnapshot: (cb, err) => onSnapshot(r, s => cb(wrapDoc(s)), err || (() => {}))
+  };
+}
+function cref(path) {
+  return {
+    doc: id => dref(path + '/' + id),
+    onSnapshot: (cb, err) => onSnapshot(collection(fs, path), s => cb(wrapQuery(s)), err || (() => {}))
+  };
+}
+const db = { collection: p => cref(mapPath(p)), doc: p => dref(mapPath(p)) };
+
+function signIn() {
+  return new Promise((res, rej) => {
+    const un = onAuthStateChanged(auth, async u => {
+      if (u) { un(); res(u); return; }
+      try { await signInAnonymously(auth); } catch (e) { un(); rej(e); }
+    });
+  });
+}
+function keepInUrl() {
+  const u = new URL(location.href);
+  if (u.searchParams.get('h') !== hid) { u.searchParams.set('h', hid); history.replaceState(null, '', u.pathname + u.search + u.hash); }
+}
+
+// Works out who this is and which freezer they belong to.
+// Returns {state:'ready'} or {state:'create'} / {state:'join'} when the app must ask for a name first.
+async function start() {
+  if (!fs) return { state: 'offline' };
+  const user = await signIn();
+  uid = user.uid;
+  const linked = new URL(location.href).searchParams.get('h');
+  let saved = null;
+  try { const s = await getDoc(doc(fs, 'users', uid)); saved = s.exists() ? s.data() : null; } catch (e) { saved = null; }
+  myName = (saved && saved.name) || '';
+  const want = linked || (saved && saved.household) || null;
+  if (!want) return { state: 'create', uid };
+  try {
+    const h = await getDoc(doc(fs, 'households', want));
+    if (h.exists() && h.data().members && h.data().members[uid]) {
+      hid = want; keepInUrl();
+      if (!saved || saved.household !== hid) await setDoc(doc(fs, 'users', uid), { household: hid, name: myName || h.data().members[uid].name || '' });
+      if (!myName) myName = h.data().members[uid].name || '';
+      return { state: 'ready', uid, hid };
+    }
+  } catch (e) { /* not a member yet: reading is refused */ }
+  if (linked) { hid = linked; return { state: 'join', uid }; }
+  return { state: 'create', uid };
+}
+async function create(name) {
+  myName = String(name || '').trim().slice(0, 12) || '나';
+  const ref = doc(collection(fs, 'households'));
+  const now = Date.now();
+  await setDoc(ref, { members: { [uid]: { name: myName, at: now } }, createdAt: now, lastActive: now });
+  hid = ref.id;
+  await setDoc(doc(fs, 'users', uid), { household: hid, name: myName });
+  keepInUrl();
+  return hid;
+}
+async function join(name) {
+  myName = String(name || '').trim().slice(0, 12) || '가족';
+  await updateDoc(doc(fs, 'households', hid), { ['members.' + uid]: { name: myName, at: Date.now() } });
+  await setDoc(doc(fs, 'users', uid), { household: hid, name: myName });
+  keepInUrl();
+  return hid;
+}
+async function rename(name) {
+  myName = String(name || '').trim().slice(0, 12) || myName;
+  await updateDoc(doc(fs, 'households', hid), { ['members.' + uid + '.name']: myName });
+  await setDoc(doc(fs, 'users', uid), { household: hid, name: myName });
+}
+function onHousehold(cb) { return onSnapshot(doc(fs, 'households', hid), s => cb(s.exists() ? s.data() : null), () => {}); }
+// a daily tally per family, so the test can show who still uses it in week 2
+function activity(kind) {
+  if (!hid) return;
+  updateDoc(doc(fs, 'households', hid), { ['activity.' + today() + '.' + kind]: increment(1), lastActive: Date.now() }).catch(() => {});
+}
+function logMiss(name) {
+  const n = String(name || '').trim().slice(0, 40); if (!n) return;
+  setDoc(doc(fs, 'misses', 'm' + hash(n.replace(/\s+/g, '').toLowerCase())), { name: n, count: increment(1), at: Date.now() }, { merge: true }).catch(() => {});
+}
+async function isOperator() {
+  try { const s = await getDoc(doc(fs, 'ops', 'config')); return s.exists() && Array.isArray(s.data().operators) && s.data().operators.includes(uid); } catch (e) { return false; }
+}
+function watchHouseholds(cb) { return onSnapshot(collection(fs, 'households'), s => cb(s.docs.map(d => Object.assign({ id: d.id }, d.data()))), () => {}); }
+function inviteUrl() { const u = new URL(location.href); u.hash = ''; u.search = '?h=' + hid; return u.toString(); }
+
+window.FZ = {
+  ready: !!fs, db, start, create, join, rename, onHousehold, activity, logMiss, isOperator, watchHouseholds, inviteUrl,
+  get uid() { return uid; }, get hid() { return hid; }, get name() { return myName; }
+};

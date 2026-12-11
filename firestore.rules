@@ -1,0 +1,61 @@
+rules_version = '2';
+// 우리집 냉동실: each family reads and writes only its own freezer.
+// The family id in the invite link is the key: whoever has the link can add themselves (and only themselves).
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function opDoc() { return /databases/$(database)/documents/ops/config; }
+    function isOp() { return signedIn() && exists(opDoc()) && request.auth.uid in get(opDoc()).data.operators; }
+    function isMember(hid) {
+      return signedIn() && request.auth.uid in get(/databases/$(database)/documents/households/$(hid)).data.members;
+    }
+
+    // operators are listed by hand in the Firebase console
+    match /ops/{docId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    match /households/{hid} {
+      allow get: if isMember(hid) || isOp();
+      allow list: if isOp();
+      allow create: if signedIn()
+        && request.resource.data.members.keys().hasOnly([request.auth.uid])
+        && request.resource.data.keys().hasOnly(['members', 'createdAt', 'lastActive', 'activity']);
+      // members may touch the day tally, last-active time and their own entry; someone with the link may add only themselves
+      allow update: if signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'activity', 'lastActive'])
+        && request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid])
+        && (isMember(hid) || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members']));
+      allow delete: if false;
+
+      // items, memos, stats/main, stats/recent, config/shelves
+      match /{col}/{docId} {
+        allow read, write: if isMember(hid);
+        allow read: if isOp();
+      }
+    }
+
+    // who I am and which freezer I use; my own view settings
+    match /users/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+      match /private/{docId} {
+        allow read, write: if signedIn() && request.auth.uid == uid;
+      }
+    }
+
+    // messages to the operator: one document per person
+    match /feedback/{uid} {
+      allow read, write: if signedIn() && (request.auth.uid == uid || isOp());
+    }
+
+    // names that found no picture, counted across all families, read by the operator
+    match /misses/{id} {
+      allow read: if isOp();
+      allow create, update: if signedIn()
+        && request.resource.data.keys().hasOnly(['name', 'count', 'at'])
+        && request.resource.data.name is string && request.resource.data.name.size() <= 40;
+      allow delete: if false;
+    }
+  }
+}
