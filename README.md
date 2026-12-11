@@ -13,6 +13,14 @@
 4. **운영자 등록**: 앱 설정 맨 아래 **내 ID 복사** → Firestore › 데이터에서 컬렉션 `ops`, 문서 `config`, 필드 `operators`(배열)에 그 ID 추가.
    이후 설정에 **운영자 화면**이 생겨요(테스트 현황, 의견, 그림 없이 들어간 이름).
 
+## 주간 알림
+
+- 앱 설정 › **주간 알림**을 켜고 요일·시각을 고르면, 그 요일 그 시각에 **7일 안에 기한이 끝나는 음식**(이미 지난 것 포함)을 한 통으로 보내요. 그런 음식이 없으면 보내지 않아요.
+- 아이폰은 Safari에서 **공유 › 홈 화면에 추가** 후, 그 아이콘으로 연 앱에서 켜야 해요.
+- 보내는 쪽은 `.github/workflows/weekly-push.yml`이 매시 5분에 `push/send.mjs`를 돌려요. 필요한 비밀 값: 저장소 Settings › Secrets and variables › Actions › `FIREBASE_SERVICE_ACCOUNT` (서비스 계정 키 JSON 전체).
+- 바로 시험하려면 Actions 탭 › **이번 주 냉동실 알림** › Run workflow에서 '지금 보내기'를 체크하세요.
+- 실행 기록은 공개 저장소라 누구나 볼 수 있어서, 기록에는 보낸 개수만 남기고 이름·음식은 남기지 않아요.
+
 ## 게시 (GitHub Pages)
 
 저장소 Settings › Pages › Branch: `main`, 폴더 `/ (root)` → 주소는 `https://ghoonie.github.io/freezer/`

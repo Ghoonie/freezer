@@ -7,11 +7,13 @@ import {
   doc, collection, setDoc, getDoc, deleteDoc, updateDoc, onSnapshot, increment
 } from 'firebase/firestore';
 import { getAuth, signInAnonymously, onAuthStateChanged, connectAuthEmulator } from 'firebase/auth';
+import { getMessaging, getToken, deleteToken, isSupported } from 'firebase/messaging';
 
 const cfg = window.FIREBASE_CONFIG;
-let fs = null, auth = null;
+let fs = null, auth = null, appRef = null;
 if (cfg && cfg.projectId) {
   const app = initializeApp(cfg);
+  appRef = app;
   let cache;
   try { cache = persistentLocalCache({ tabManager: persistentMultipleTabManager() }); } catch (e) { cache = undefined; }
   fs = initializeFirestore(app, cache ? { localCache: cache } : {});
@@ -127,9 +129,43 @@ async function isOperator() {
   try { const s = await getDoc(doc(fs, 'ops', 'config')); return s.exists() && Array.isArray(s.data().operators) && s.data().operators.includes(uid); } catch (e) { return false; }
 }
 function watchHouseholds(cb) { return onSnapshot(collection(fs, 'households'), s => cb(s.docs.map(d => Object.assign({ id: d.id }, d.data()))), () => {}); }
+
+// ---- daily "곧 녹아요" notifications ----
+// iPhone: only a Home Screen web app may ask, and only after a tap. Android/desktop: any browser with Web Push.
+const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+async function pushState() {
+  if (!fs || !uid) return { can: false, why: 'offline' };
+  if (isIOS() && !standalone()) return { can: false, why: 'ios-home' };
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return { can: false, why: 'unsupported' };
+  let ok = false; try { ok = await isSupported(); } catch (e) { ok = false; }
+  if (!ok) return { can: false, why: 'unsupported' };
+  let saved = {};
+  try { const s = await getDoc(doc(fs, 'users', uid, 'private', 'push')); saved = s.exists() ? s.data() : {}; } catch (e) { saved = {}; }
+  return { can: true, on: !!saved.on && Notification.permission === 'granted', day: Number.isInteger(saved.day) ? saved.day : 0, hour: Number.isInteger(saved.hour) ? saved.hour : 17, denied: Notification.permission === 'denied' };
+}
+async function enablePush(day, hour) {
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') return { ok: false, why: perm === 'denied' ? 'denied' : 'dismissed' };
+  const reg = await navigator.serviceWorker.register('sw.js');
+  await navigator.serviceWorker.ready;
+  const token = await getToken(getMessaging(appRef), { vapidKey: window.FIREBASE_VAPID, serviceWorkerRegistration: reg });
+  if (!token) return { ok: false, why: 'token' };
+  await setDoc(doc(fs, 'users', uid, 'private', 'push'), { on: true, day, hour, household: hid, tokens: { [token]: Date.now() } }, { merge: true });
+  try { await reg.showNotification('알림이 켜졌어요', { body: '매주 ' + dayLabel(day) + ' ' + hourLabel(hour) + '에 이번 주 먹어야 할 음식을 알려 드릴게요', icon: 'icons/app-192.png', tag: 'hello' }); } catch (e) {}
+  return { ok: true };
+}
+async function setPushTime(patch) { await setDoc(doc(fs, 'users', uid, 'private', 'push'), patch, { merge: true }); }
+const dayLabel = d => '일월화수목금토'[d] + '요일';
+async function disablePush() {
+  await setDoc(doc(fs, 'users', uid, 'private', 'push'), { on: false }, { merge: true });
+  try { await deleteToken(getMessaging(appRef)); } catch (e) {}
+}
+function hourLabel(h) { return ({ 8: '아침 8시', 12: '낮 12시', 17: '저녁 5시', 21: '밤 9시' })[h] || (h < 12 ? '오전 ' + h + '시' : '오후 ' + (h - 12) + '시'); }
+
 function inviteUrl() { const u = new URL(location.href); u.hash = ''; u.search = '?h=' + hid; return u.toString(); }
 
 window.FZ = {
-  ready: !!fs, db, start, create, join, rename, onHousehold, activity, logMiss, isOperator, watchHouseholds, inviteUrl,
+  ready: !!fs, db, start, pushState, enablePush, disablePush, setPushTime, hourLabel, dayLabel, create, join, rename, onHousehold, activity, logMiss, isOperator, watchHouseholds, inviteUrl,
   get uid() { return uid; }, get hid() { return hid; }, get name() { return myName; }
 };
