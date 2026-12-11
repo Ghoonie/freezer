@@ -145,15 +145,24 @@ async function pushState() {
   return { can: true, on: !!saved.on && Notification.permission === 'granted', day: Number.isInteger(saved.day) ? saved.day : 0, hour: Number.isInteger(saved.hour) ? saved.hour : 17, denied: Notification.permission === 'denied' };
 }
 async function enablePush(day, hour) {
-  const perm = await Notification.requestPermission();
-  if (perm !== 'granted') return { ok: false, why: perm === 'denied' ? 'denied' : 'dismissed' };
-  const reg = await navigator.serviceWorker.register('sw.js');
-  await navigator.serviceWorker.ready;
-  const token = await getToken(getMessaging(appRef), { vapidKey: window.FIREBASE_VAPID, serviceWorkerRegistration: reg });
-  if (!token) return { ok: false, why: 'token' };
-  await setDoc(doc(fs, 'users', uid, 'private', 'push'), { on: true, day, hour, household: hid, tokens: { [token]: Date.now() } }, { merge: true });
-  try { await reg.showNotification('알림이 켜졌어요', { body: '매주 ' + dayLabel(day) + ' ' + hourLabel(hour) + '에 이번 주 먹어야 할 음식을 알려 드릴게요', icon: 'icons/app-192.png', tag: 'hello' }); } catch (e) {}
-  return { ok: true };
+  // each step is named so a failure says where it stopped
+  let stage = 'permission';
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') return { ok: false, why: perm === 'denied' ? 'denied' : 'dismissed' };
+    stage = 'sw';
+    const reg = await navigator.serviceWorker.register('sw.js');
+    await Promise.race([navigator.serviceWorker.ready, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 15000))]);
+    stage = 'token';
+    const token = await getToken(getMessaging(appRef), { vapidKey: window.FIREBASE_VAPID, serviceWorkerRegistration: reg });
+    if (!token) return { ok: false, why: 'token', code: 'empty' };
+    stage = 'save';
+    await setDoc(doc(fs, 'users', uid, 'private', 'push'), { on: true, day, hour, household: hid, tokens: { [token]: Date.now() } }, { merge: true });
+    try { await reg.showNotification('알림이 켜졌어요', { body: '매주 ' + dayLabel(day) + ' ' + hourLabel(hour) + '에 일주일 안에 먹어야 할 음식을 알려 드릴게요', icon: 'icons/app-192.png', tag: 'hello' }); } catch (e) {}
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, why: stage, code: String((e && (e.code || e.message)) || e).slice(0, 90) };
+  }
 }
 async function setPushTime(patch) { await setDoc(doc(fs, 'users', uid, 'private', 'push'), patch, { merge: true }); }
 const dayLabel = d => '일월화수목금토'[d] + '요일';
