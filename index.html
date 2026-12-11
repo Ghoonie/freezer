@@ -272,6 +272,7 @@ textarea.in{min-height:76px;padding:10px 14px;resize:vertical;margin-top:8px}
 .fam span.me{outline:2px solid var(--hot)}
 .namerow{display:flex;gap:8px;align-items:center}
 .namerow .in{flex:1}
+.seg.days7 button{padding:0 9px;min-width:36px}
 .hstat{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .hstat li{background:var(--bg);border-radius:14px;padding:12px 14px}
 .hstat .hh{display:flex;justify-content:space-between;gap:8px;font-size:15px}
@@ -717,12 +718,27 @@ function openSettings(){
   <div id="shwrap"></div>
   <button class="sw" type="button" role="switch" data-set="qty" aria-checked="${P.qty}"><span><b>개수 세기</b><small>끄면 '식빵'처럼 있다·없다만 봐요</small></span><span class="knob"></span></button>
   <button class="sw" type="button" role="switch" data-theme-sw aria-checked="${document.documentElement.dataset.theme==='dark'}"><span><b>어두운 화면</b><small>밤에 보기 편한 색으로 바꿔요</small></span><span class="knob"></span></button>
+  ${mode==='db'?'<div id="pushrow"></div>':''}
   <div class="setrow"><span><b>곧 녹아요 기준</b><small>이 날짜 안에 끝나는 음식을 알려요</small></span><div class="seg" role="group" aria-label="곧 녹아요 기준">${[3,7,14].map(k=>`<button type="button" data-th="${k}" aria-pressed="${P.th===k}">${k===14?'2주':k+'일'}</button>`).join('')}</div></div>
   <button class="setrow nav" type="button" data-fb><span><b>운영자에게 보내기</b><small>필요한 그림이나 바라는 점을 알려 주세요</small></span><span class="chev" aria-hidden="true">›</span></button>
   <div id="oprow">${opRow()}</div>
   ${n?`<button class="btn" type="button" data-clear style="width:100%;margin-top:18px">예시 음식과 메모 치우기</button>`:''}
   <p class="fine">스위치와 기준은 내 화면에만 적용돼요. 칸 구성은 가족이 함께 써요.${mode==='db'?' <button class="link" type="button" data-myid>내 ID 복사</button>':''}</p>`);
-  renderShEdit();
+  renderShEdit();renderPush();
+}
+const HOURS=[8,12,17,21];
+async function renderPush(){
+  const el=$('pushrow');if(!el||!window.FZ)return;
+  const st=await FZ.pushState();if(!$('pushrow'))return;
+  if(!st.can){
+    el.innerHTML=st.why==='ios-home'?`<div class="setrow"><span><b>주간 알림</b><small>아이폰은 홈 화면에 추가한 앱에서만 알림을 받을 수 있어요. 공유 › 홈 화면에 추가를 누른 뒤, 그 아이콘으로 열어 주세요</small></span></div>`
+      :st.why==='unsupported'?`<div class="setrow"><span><b>주간 알림</b><small>이 브라우저에서는 알림을 받을 수 없어요</small></span></div>`:'';
+    return;
+  }
+  el.innerHTML=`<button class="sw" type="button" role="switch" data-push aria-checked="${st.on}"><span><b>주간 알림</b><small>${st.denied?'알림이 차단돼 있어요. 휴대폰 설정에서 이 앱의 알림을 허용해 주세요':st.on?'매주 '+FZ.dayLabel(st.day)+' '+FZ.hourLabel(st.hour)+'에 일주일 안에 먹어야 할 음식을 알려요':'일주일에 한 번, 일주일 안에 먹어야 할 음식을 알려요'}</small></span><span class="knob"></span></button>
+  ${st.on?`<div class="setrow"><span><b>알림 요일</b></span><div class="seg days7" role="group" aria-label="알림 요일">${[...'일월화수목금토'].map((d,i)=>`<button type="button" data-pd="${i}" aria-pressed="${st.day===i}">${d}</button>`).join('')}</div></div>
+  <div class="setrow"><span><b>알림 시각</b></span><div class="seg" role="group" aria-label="알림 시각">${HOURS.map(h=>`<button type="button" data-ph="${h}" aria-pressed="${st.hour===h}">${h===8?'아침 8시':h===12?'낮 12시':h===17?'저녁 5시':'밤 9시'}</button>`).join('')}</div></div>`:''}`;
+  el.dataset.hour=st.hour;el.dataset.day=st.day;
 }
 function famHtml(){const seen=new Map();for(const [id,m] of Object.entries(fam).sort((a,b)=>(a[1].at||0)-(b[1].at||0))){const n=m.name||'가족';seen.set(n,(seen.get(n)||false)||id===me)}return [...seen].map(([n,mine])=>`<span class="${mine?'me':''}">${esc(n)}</span>`).join('')}
 async function invite(){
@@ -918,6 +934,15 @@ document.addEventListener('click',e=>{
   if(ds.th){setP('th',+ds.th);return}
   if(shAct(ds))return;
   if(t.hasAttribute('data-theme-sw')){const d=document.documentElement.dataset.theme!=='dark';document.documentElement.dataset.theme=d?'dark':'light';LS('freezer.theme',d?'dark':'light');t.setAttribute('aria-checked',String(d));const m=$('tcolor');if(m)m.content=d?'#141a29':'#ffe7dd';return}
+  if(t.hasAttribute('data-push')){
+    const on=t.getAttribute('aria-checked')==='true',hour=+($('pushrow').dataset.hour||17),day=+($('pushrow').dataset.day||0);t.disabled=true;
+    (on?FZ.disablePush().then(()=>({ok:true})):FZ.enablePush(day,hour)).then(r=>{
+      if(!r.ok)toast(r.why==='denied'?'알림이 차단돼 있어요. 휴대폰 설정에서 허용해 주세요':'알림을 켜지 못했어요. 다시 눌러 주세요');
+      else toast(on?'알림을 껐어요':'알림을 켰어요');
+    },()=>toast('알림을 켜지 못했어요. 잠시 뒤 다시 눌러 주세요')).finally(()=>renderPush());
+    return;
+  }
+  if(ds.ph||ds.pd){const el=$('pushrow'),day=ds.pd?+ds.pd:+(el.dataset.day||0),hour=ds.ph?+ds.ph:+(el.dataset.hour||17);FZ.setPushTime({day,hour}).then(()=>{renderPush();toast('매주 '+FZ.dayLabel(day)+' '+FZ.hourLabel(hour)+'에 알려 드릴게요')},()=>fail());return}
   if(t.hasAttribute('data-invite')){invite();return}
   if(t.hasAttribute('data-myid')){navigator.clipboard&&navigator.clipboard.writeText(me).then(()=>toast('내 ID를 복사했어요'),()=>prompt('내 ID',me));return}
   if(t.hasAttribute('data-fb')){openFb();return}

@@ -1,0 +1,27 @@
+name: 이번 주 냉동실 알림
+
+on:
+  schedule:
+    - cron: '5 * * * *'   # every hour at :05 (UTC); the script checks each person's weekday and hour in Korea time
+  workflow_dispatch:
+    inputs:
+      force:
+        description: '요일·시각과 상관없이 지금 보내기 (테스트용)'
+        type: boolean
+        default: false
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --prefix push --no-audit --no-fund
+      - run: node push/send.mjs
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          APP_URL: https://ghoonie.github.io/freezer/
+          FORCE: ${{ github.event.inputs.force == 'true' && '1' || '0' }}
