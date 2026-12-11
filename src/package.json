@@ -1,0 +1,11 @@
+{
+  "name": "freezer-web",
+  "private": true,
+  "scripts": {
+    "build": "esbuild fz.js --bundle --format=iife --minify --target=es2020 --outfile=../fz.js",
+    "emulators": "firebase emulators:start --only firestore,auth --project demo-freezer",
+    "test:rules": "node ../tests/rules.test.mjs ../firestore.rules"
+  },
+  "dependencies": { "firebase": "^13.5.0" },
+  "devDependencies": { "esbuild": "*", "firebase-tools": "^15.39.0", "@firebase/rules-unit-testing": "*" }
+}
