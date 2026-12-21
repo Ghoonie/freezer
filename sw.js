@@ -1,7 +1,7 @@
 // Keeps the app opening without a connection. Pages and scripts: network first, so updates arrive at once.
 // Pictures: cache first. Firestore keeps its own offline copy of the data.
-const V = 'fz-v2';
-const SHELL = ['./', 'index.html', 'fz.js', 'firebase-config.js', 'manifest.webmanifest', 'icons/fz.svg', 'icons/app-192.png'];
+const V = 'fz-v3';
+const SHELL = ['./', 'index.html', 'fz.js', 'recipes.js', 'firebase-config.js', 'manifest.webmanifest', 'icons/fz.svg', 'icons/app-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V).map(k => caches.delete(k)))));
