@@ -14,6 +14,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <script src="firebase-config.js"></script>
 <script src="fz.js"></script>
+<script src="recipes.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&display=swap" rel="stylesheet">
@@ -221,7 +222,7 @@ textarea.in{min-height:76px;padding:10px 14px;resize:vertical;margin-top:8px}
 </style>
 <section class="view" id="v-open" hidden>
   <div class="swbar narrow"><a class="back" href="#" aria-label="처음 화면">←</a><a class="jump hot" href="#add"><span><b>넣기</b><small>새 음식을 꽁꽁 얼려요</small></span><i aria-hidden="true">+</i></a></div>
-  <h2 class="vt">냉동실 안 <span id="ocount"></span></h2>
+  <div class="vthead"><h2 class="vt">냉동실 안 <span id="ocount"></span></h2><button class="link wkbtn" type="button" data-week>이번 주 추천 요리 ›</button></div>
   <div class="chips" id="fchips" role="group" aria-label="종류로 걸러 보기"></div>
   <div class="tools">
     <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15.5 15.5L20 20" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><span class="sr">음식 검색</span><input id="q" type="search" placeholder="검색" autocomplete="off"></label>
@@ -273,6 +274,18 @@ textarea.in{min-height:76px;padding:10px 14px;resize:vertical;margin-top:8px}
 .namerow{display:flex;gap:8px;align-items:center}
 .namerow .in{flex:1}
 .seg.days7 button{padding:0 9px;min-width:36px}
+.vthead{display:flex;align-items:baseline;justify-content:space-between;gap:6px 12px;flex-wrap:wrap}
+.wkbtn{font-size:15px;min-height:40px;padding:0 4px}
+.rlist{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.rlist a{display:grid;gap:2px;background:var(--bg);border-radius:16px;padding:12px 14px;color:inherit;text-decoration:none}
+.rlist .rt{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.rlist b{font-size:17px}.rlist .rgo{font-size:14px;color:var(--hot);white-space:nowrap}
+.rlist small{color:var(--mut);font-size:14px;line-height:1.45}
+.rlist .rbuy{color:var(--ink);opacity:.75}
+.duel{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.duel button{width:100%;display:flex;align-items:center;gap:10px;border:0;background:var(--bg);border-radius:14px;padding:6px 12px;min-height:52px;text-align:left;font:inherit;color:inherit}
+.duel .ic{--s:36px}.duel span{flex:1;font-size:16px}
+.duel .dd{position:static;font-size:13px}
 .hstat{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .hstat li{background:var(--bg);border-radius:14px;padding:12px 14px}
 .hstat .hh{display:flex;justify-content:space-between;gap:8px;font-size:15px}
@@ -630,19 +643,22 @@ function autoFill(){
 }
 
 /* routing */
+let wantWeek=false;
 function route(){
   if(!$('v-hello').hidden)return;
-  const h=location.hash.slice(1);view=['add','open'].includes(h)?h:'home';
+  let h=location.hash.slice(1);
+  if(h==='week'){wantWeek=true;h='open';history.replaceState(null,'',location.pathname+location.search+'#open')}view=['add','open'].includes(h)?h:'home';
   for(const v of ['home','add','open'])$('v-'+v).hidden=v!==view;
   if(view==='add'){editId=pendingEdit;pendingEdit=null;renderForm(false);if(!editId)setTimeout(()=>{const n=$('f-name');if(n)n.focus()},60)}
   else fs=null;
   if(view==='open'){animNext=true;renderOpen()}
   renderHome();window.scrollTo(0,0);
+  if(wantWeek&&loaded){wantWeek=false;openWeek()}
 }
-function render(){renderHome();if(view==='open')renderOpen();if(view==='add')renderAgain()}
+function render(){renderHome();if(view==='open')renderOpen();if(view==='add')renderAgain();if(wantWeek&&loaded){wantWeek=false;openWeek()}}
 
 /* saving */
-const fail=()=>toast('저장이 안 됐어요. 편집 권한을 확인해 주세요');
+const fail=()=>toast('저장이 안 됐어요. 인터넷 연결을 확인해 주세요');
 function saveLocal(){localTouched=true;LS('freezer.local.v4',JSON.stringify({items:items.map(plain),memos,misses,recent,stats,shelves:shSaved?SH:null}))}
 async function putItem(it){
   const i=items.findIndex(x=>x.id===it.id);if(i>=0)items[i]=it;else items.push(it);render();
@@ -707,7 +723,23 @@ function openDetail(id){
   show(`<div class="ph"><h2 id="pt">${esc(it.name)}</h2><button class="x" type="button" data-close aria-label="닫기">×</button></div>
   <div class="hero"><div class="bigice" aria-hidden="true">${img(it.icon)}</div><div><span class="dd ${m}">${dlabel(d)}</span><p class="say">${SAY[m]}</p></div></div>
   <dl class="kv"><dt>종류</dt><dd>${c[1]}</dd><dt>먹을 기한</dt><dd>${fmt(it.exp)}까지</dd>${shOn()?`<dt>칸</dt><dd>${esc(shelfName(it.shelf))}</dd>`:''}${P.qty?`<dt>개수</dt><dd>${it.qty==null?'안 세어 둠':it.qty+esc(it.unit)}</dd>`:''}<dt>넣은 날</dt><dd>${fmt(it.added)}${-left(it.added)>0?' · 얼린 지 '+(-left(it.added))+'일':''}${who?' · '+esc(who)+' 넣었어요':''}</dd>${it.note?`<dt>메모</dt><dd>${esc(it.note)}</dd>`:''}</dl>
-  <div class="acts">${one?'<button class="btn" type="button" data-act="one">하나 꺼냈어요</button>':''}<button class="btn pri" type="button" data-act="ate">다 먹었어요</button><button class="btn" type="button" data-act="toss">버렸어요</button><button class="btn" type="button" data-act="edit">고치기</button></div>`);
+  <div class="acts">${one?'<button class="btn" type="button" data-act="one">하나 꺼냈어요</button>':''}<button class="btn pri" type="button" data-act="ate">다 먹었어요</button><button class="btn" type="button" data-act="toss">버렸어요</button><button class="btn" type="button" data-act="edit">고치기</button></div>
+  ${recHtml(window.FZR?FZR.recommend(items,{today:ymd(today()),focus:it.id,limit:3}):[],'이 재료로 만들 요리')}`);
+}
+const weekNo=()=>Math.floor(Date.parse(ymd(today())+'T00:00:00Z')/864e5/7);
+function recHtml(list,title){
+  if(!list.length)return '';
+  return `<h3 class="subh">${title}</h3><ul class="rlist">${list.map(r=>`<li><a href="${FZR.link(r.name)}" target="_blank" rel="noopener"><span class="rt"><b>${esc(r.name)}</b><span class="rgo">레시피 ›</span></span><small>냉동실: ${esc(r.use.join(' · '))}</small>${r.buy.length?`<small class="rbuy">더 필요: ${esc(r.buy.join(' · '))}</small>`:''}</a></li>`).join('')}</ul>`;
+}
+/* this week: what runs out within 7 days, and what to cook with it (the weekly notification opens this) */
+function openWeek(){
+  openId=null;
+  const due=items.filter(i=>!i.sample&&left(i.exp)<=7).sort((a,b)=>left(a.exp)-left(b.exp));
+  const recs=window.FZR?FZR.recommend(items,{today:ymd(today()),limit:5,week:weekNo()}):[];
+  show(`<div class="ph"><h2 id="pt">이번 주</h2><button class="x" type="button" data-close aria-label="닫기">×</button></div>
+  <h3 class="subh" style="margin-top:2px">일주일 안에 먹어야 할 음식</h3>
+  ${due.length?`<ul class="duel">${due.map(i=>`<li><button type="button" data-id="${i.id}">${img(i.icon)}<span>${esc(i.name)}</span><small class="dd ${mood(left(i.exp))}">${dlabel(left(i.exp))}</small></button></li>`).join('')}</ul>`:'<p class="fine">일주일 안에 기한이 끝나는 음식은 없어요.</p>'}
+  ${recHtml(recs,'이번 주 추천 요리')||'<p class="fine">냉동실 재료로 만들 만한 요리를 아직 못 찾았어요.</p>'}`);
 }
 function openSettings(){
   openId=null;const n=items.filter(i=>i.sample).length+memos.filter(m=>m.sample).length;
@@ -943,6 +975,7 @@ document.addEventListener('click',e=>{
     return;
   }
   if(ds.ph||ds.pd){const el=$('pushrow'),day=ds.pd?+ds.pd:+(el.dataset.day||0),hour=ds.ph?+ds.ph:+(el.dataset.hour||17);FZ.setPushTime({day,hour}).then(()=>{renderPush();toast('매주 '+FZ.dayLabel(day)+' '+FZ.hourLabel(hour)+'에 알려 드릴게요')},()=>fail());return}
+  if(t.hasAttribute('data-week')){openWeek();return}
   if(t.hasAttribute('data-invite')){invite();return}
   if(t.hasAttribute('data-myid')){navigator.clipboard&&navigator.clipboard.writeText(me).then(()=>toast('내 ID를 복사했어요'),()=>prompt('내 ID',me));return}
   if(t.hasAttribute('data-fb')){openFb();return}
